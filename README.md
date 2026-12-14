@@ -39,7 +39,9 @@
 | 5 | 设置：同步范围、权限、后台运行 | `settings.png` |
 | 6 | 使用教程面板展开后的效果 | `tutorial.png` |
 
-![首页](docs/images/home.png =100x) ![自服务同步](docs/images/sync.png =100x)
+![首页](docs/images/home.png =100x)
+
+![自服务同步](docs/images/sync.png =100x)
 
 ![扫码配对](docs/images/pairing.png =100x)
 
