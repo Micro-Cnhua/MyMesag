@@ -39,17 +39,17 @@
 | 5 | 设置：同步范围、权限、后台运行 | `settings.png` |
 | 6 | 使用教程面板展开后的效果 | `tutorial.png` |
 
-![首页](docs/images/home.png =100x300)
+<img src="docs/images/home.png" alt="首页" height="300">
 
-![自服务同步](docs/images/sync.png =100x)
+<img src="docs/images/sync.png" alt="自服务同步" height="300">
 
-![扫码配对](docs/images/pairing.png =100x)
+<img src="docs/images/pairing.png" alt="扫码配对" height="300">
 
-![第三方转发](docs/images/forward-channels.png =100x)
+<img src="docs/images/forward-channels.png" alt="第三方转发" height="300">
 
-![设置](docs/images/settings.png =100x)
+<img src="docs/images/settings.png" alt="设置" height="300">
 
-![使用教程](docs/images/tutorial.png =100x)
+<img src="docs/images/tutorial.png" alt="使用教程" height="300">
 
 
 ## 技术栈
