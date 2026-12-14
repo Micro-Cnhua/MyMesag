@@ -1,22 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标前景：白色信封 + M 形封口（封口用背景色镂空呈现 M 字母） -->
+<!-- 自适应图标前景：黑线 M 形信封。白底由 background 层提供，此处只画线。
+     两条竖边 + 中间 V 形封口即字母 M，底边封口后整体读作信封。
+     同一份前景复用为 monochrome 层：主题图标只取 alpha 通道，描边天然可用。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 信封主体（白色圆角矩形） -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M32,32 h44 a8,8 0 0 1 8,8 v28 a8,8 0 0 1 -8,8 h-44 a8,8 0 0 1 -8,-8 v-28 a8,8 0 0 1 8,-8 z" />
-
-    <!-- M 形封口（背景色描边，形成 M 字母） -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="@color/ic_launcher_background"
-        android:strokeWidth="6"
+        android:strokeColor="#000000"
+        android:strokeWidth="5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M34,66 L34,44 L54,60 L74,44 L74,66" />
+        android:pathData="M30,70 L30,38 L54,58 L78,38 L78,70 Z" />
 </vector>

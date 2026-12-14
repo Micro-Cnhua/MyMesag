@@ -25,8 +25,8 @@ android {
         applicationId = "com.mymesag"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.3"
+        versionCode = 12
+        versionName = "0.4.0"
     }
 
     signingConfigs {
@@ -62,6 +62,15 @@ android {
         buildConfig = true
     }
 
+    // android-mail 与 android-activation 各带一份同名许可证文件，合并时会撞名。
+    // javamail 的 providers / mailcap / charset.map 只存在于 android-mail，必须保留，
+    // 否则 SMTP 传输发现与 text/plain 处理会失效。
+    packaging {
+        resources {
+            excludes += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
+        }
+    }
+
     applicationVariants.all {
         outputs.all {
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl)
@@ -94,4 +103,5 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
     implementation(libs.zxing.android.embedded)
+    implementation(libs.android.mail)
 }

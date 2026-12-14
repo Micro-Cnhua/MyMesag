@@ -20,6 +20,8 @@ import com.mymesag.data.SecureStorage
 import com.mymesag.data.SentNotifyCache
 import com.mymesag.data.SyncedNotifyStore
 import com.mymesag.data.db.AppDatabase
+import com.mymesag.forward.ForwardConfigStore
+import com.mymesag.forward.ForwardDispatcher
 import com.mymesag.notification.CallReceiver
 import com.mymesag.notification.NotificationReceiver
 import com.mymesag.notification.SyncRequestHandler
@@ -65,6 +67,10 @@ class MyMesagApp : Application() {
     val secureStorage: SecureStorage by lazy { SecureStorage() }
 
     val mqttConfigStore: MqttConfigStore by lazy { MqttConfigStore(dataStore, secureStorage) }
+
+    val forwardConfigStore: ForwardConfigStore by lazy { ForwardConfigStore(dataStore, secureStorage) }
+
+    val forwardDispatcher: ForwardDispatcher by lazy { ForwardDispatcher(forwardConfigStore) }
 
     val pairingManager: PairingManager by lazy { PairingManager(this, deviceIdentity, dataStore, secureStorage) }
 
@@ -122,6 +128,8 @@ class MyMesagApp : Application() {
         CallReceiver(this, MqttConnection.manager, deviceIdentity).start()
         // A 端来电监听：监听通话状态并发布 CallEvent
         CallListener(this, MqttConnection.manager, deviceIdentity).start()
+        // 转发旁路：本机采集的通知投递到第三方 webhook，与 MQTT 在线状态无关
+        forwardDispatcher.start()
         // 前台服务保活 + 自动连接 + 网络切换监听
         startKeepAliveService()
     }

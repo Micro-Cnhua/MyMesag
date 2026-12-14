@@ -1,38 +1,22 @@
 package com.mymesag.ui
 
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,25 +44,44 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    onOpenSync: () -> Unit,
+    onOpenForward: () -> Unit,
+    onOpenApps: () -> Unit,
     onOpenMqtt: () -> Unit,
     onOpenPair: () -> Unit,
-    updateViewModel: UpdateViewModel = viewModel()
+    onOpenTutorial: () -> Unit,
+    updateViewModel: UpdateViewModel = viewModel(),
+    forwardViewModel: ForwardChannelsViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MyMesagApp
     val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+    val status = LocalStatusColors.current
 
     val update by updateViewModel.update.collectAsState()
-    val themeMode by ThemeManager.themeMode.collectAsState()
 
     var mqttState by remember { mutableStateOf(MqttConnection.manager.state.value) }
     var notificationAccess by remember { mutableStateOf(false) }
     var pairedDevices by remember { mutableStateOf(0) }
     var savedBroker by remember { mutableStateOf<String?>(null) }
+    var keepAlive by remember { mutableStateOf(120) }
+
+    val channels by forwardViewModel.channels.collectAsState()
+    val records by forwardViewModel.records.collectAsState()
+    val dropped by forwardViewModel.dropped.collectAsState()
+    val testing by forwardViewModel.testing.collectAsState()
+    val testSummary by forwardViewModel.testSummary.collectAsState()
+
+    LaunchedEffect(testSummary) {
+        testSummary?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            forwardViewModel.clearTestSummary()
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -89,6 +92,7 @@ fun HomeScreen(
                 scope.launch {
                     pairedDevices = app.pairingManager.pairedDeviceIds().size
                     savedBroker = app.mqttConfigStore.savedBrokerUrl()
+                    keepAlive = app.mqttConfigStore.savedKeepAlive()
                 }
             }
         }
@@ -103,279 +107,385 @@ fun HomeScreen(
         onDispose { job.cancel() }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "MyMesag",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
+    val connected = mqttState == MqttState.CONNECTED
+    val syncColor = when (mqttState) {
+        MqttState.CONNECTED -> status.ok
+        MqttState.CONNECTING, MqttState.RECONNECTING -> status.warn
+        else -> MaterialTheme.colorScheme.error
+    }
+    val syncLabel = when (mqttState) {
+        MqttState.CONNECTED -> "已连接"
+        MqttState.CONNECTING -> "连接中"
+        MqttState.RECONNECTING -> "重连中"
+        MqttState.DISCONNECTED -> "未连接"
+        MqttState.ERROR -> "错误"
+    }
+
+    val enabledChannels = channels.count { it.enabled }
+    val totalChannels = forwardViewModel.presets.size
+    val dayStart = remember(records) { startOfToday() }
+    val today = records.filter { it.ts >= dayStart }
+    val todayFailed = today.count { !it.ok }
+    val forwardColor = when {
+        enabledChannels == 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+        todayFailed > 0 || dropped > 0 -> status.warn
+        else -> status.ok
+    }
+    val forwardLabel = when {
+        enabledChannels == 0 -> "未启用"
+        todayFailed > 0 || dropped > 0 -> "有失败"
+        else -> "$enabledChannels 个启用"
+    }
+
+    val reconnect: () -> Unit = {
+        scope.launch {
+            val broker = app.mqttConfigStore.savedBrokerUrl()
+            val clientId = app.mqttConfigStore.savedClientId()
+            val username = app.mqttConfigStore.savedUsername()
+            val password = app.mqttConfigStore.savedPassword()
+            // 先校验再断开，避免拒绝后把用户留在离线状态
+            if (broker != null && MqttAutoConnect.credentialsExposed(broker, username, password)) {
+                Toast.makeText(
+                    context, "明文连接会泄露账号密码，请改用 ssl:// 地址",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+            MqttConnection.manager.disconnect()
+            delay(500)
+            val caCertPem = app.mqttConfigStore.savedCaCertPem()
+            val keep = app.mqttConfigStore.savedKeepAlive()
+            if (!broker.isNullOrBlank() && !clientId.isNullOrBlank()) {
+                MqttConnection.manager.connect(
+                    MqttConfig(
+                        brokerUrl = broker,
+                        clientId = clientId,
+                        username = username,
+                        password = password,
+                        keepAliveSeconds = keep,
+                        caCertPem = caCertPem
                     )
-                },
-                actions = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(end = 16.dp, bottom = 10.dp),
-                        contentAlignment = Alignment.BottomEnd
-                    ) {
-                        Text(
-                            "v${updateViewModel.currentVersion}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                },
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+            }
+        }
+    }
+
+    val rebind: () -> Unit = {
+        val intent = android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        Toast.makeText(
+            context,
+            "请在通知使用权设置中：先关闭 MyMesag，等待 3 秒，再重新开启",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    FPage {
+        FPageHeader(
+            title = "MyMesag",
+            subtitle = "把消息送到你需要的地方",
+            meta = "v${updateViewModel.currentVersion}",
+            action = { FButton(text = "使用教程", onClick = onOpenTutorial, icon = AppIcons.MenuBook) }
+        )
+
+        update?.let { info ->
+            FCard(onClick = { updateViewModel.openRelease(context, info.url) }) {
+                FRow(
+                    title = "发现新版本 ${info.tagName}",
+                    desc = "点击前往下载最新版本",
+                    icon = AppIcons.SystemUpdate,
+                    trailing = { Icon(AppIcons.ChevronRight, null, modifier = Modifier.size(18.dp)) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            RouteCard(
+                modifier = Modifier.weight(1f),
+                name = "自服务同步",
+                kind = "自服务",
+                desc = "自建服务器\n消息先加密再转发",
+                icon = AppIcons.Cloud,
+                dotColor = syncColor,
+                statusText = syncLabel,
+                statusColor = syncColor,
+                meta = "$pairedDevices 台配对 · ${keepAlive}s",
+                onClick = onOpenSync
+            )
+            RouteCard(
+                modifier = Modifier.weight(1f),
+                name = "第三方转发",
+                kind = "第三方",
+                desc = "第三方平台\n内容不加密",
+                icon = AppIcons.Send,
+                dotColor = forwardColor,
+                statusText = forwardLabel,
+                statusColor = forwardColor,
+                meta = "今日 ${today.size} 条 · 失败 $todayFailed",
+                onClick = onOpenForward
             )
         }
-    ) { paddingValues ->
+
+        FSection("通用化设置")
+
+        FCard {
+            FRow(
+                title = "应用选择",
+                desc = "选择你需要同步给其他设备的应用",
+                icon = AppIcons.ListAlt,
+                onClick = onOpenApps,
+                trailing = {
+                    Icon(
+                        AppIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            )
+            FDivider()
+            FRow(
+                title = "通知使用权",
+                desc = if (notificationAccess) "已授予，可采集本机通知" else "未授予，无法采集本机通知",
+                icon = if (notificationAccess) AppIcons.Notifications else AppIcons.NotificationsOff,
+                onClick = { NotificationAccess.openSettings(context) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FStatusDot(ok = notificationAccess)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (notificationAccess) "已开启" else "未开启",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (notificationAccess) status.ok
+                            else MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            )
+            FDivider()
+            FRow(
+                title = "重新开关通知监听器",
+                desc = "当本机通知无法被截取时，请点击此处",
+                icon = AppIcons.Refresh,
+                onClick = rebind
+            )
+        }
+
+        FSection("运行状态")
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ColumnHead("自服务同步", syncColor)
+                FCard {
+                    FMiniRow(
+                        label = "MQTT 连接",
+                        value = syncLabel,
+                        valueColor = syncColor,
+                        onClick = onOpenMqtt
+                    )
+                    FDivider()
+                    FMiniRow(
+                        label = "配对设备",
+                        value = "$pairedDevices 台",
+                        valueColor = if (pairedDevices > 0) null else MaterialTheme.colorScheme.error,
+                        onClick = onOpenPair
+                    )
+                    FDivider()
+                    FMiniRow(
+                        label = "服务器",
+                        value = shortBroker(savedBroker),
+                        onClick = onOpenMqtt
+                    )
+                    FDivider()
+                    FMiniRow(
+                        label = "心跳间隔",
+                        value = "$keepAlive 秒",
+                        onClick = onOpenSync
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                ColumnHead("第三方转发", forwardColor)
+                FCard {
+                    FMiniRow(
+                        label = "启用渠道",
+                        value = "$enabledChannels / $totalChannels",
+                        valueColor = if (enabledChannels > 0) null else MaterialTheme.colorScheme.error,
+                        onClick = onOpenForward
+                    )
+                    FDivider()
+                    FMiniRow(
+                        label = "今日发送",
+                        value = "${today.size} 条",
+                        onClick = onOpenForward
+                    )
+                    FDivider()
+                    FMiniRow(
+                        label = "最近失败",
+                        value = if (todayFailed > 0) "$todayFailed 条" else "无",
+                        valueColor = if (todayFailed > 0) status.warn else status.ok,
+                        onClick = onOpenForward
+                    )
+                    FDivider()
+                    FMiniRow(
+                        label = "队列丢弃",
+                        value = "$dropped 条",
+                        valueColor = if (dropped > 0) MaterialTheme.colorScheme.error else null,
+                        onClick = onOpenForward
+                    )
+                }
+            }
+        }
+
+        FSection("排查问题")
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ColumnHead("自服务同步")
+                FCard {
+                    FMiniRow(label = "重连 MQTT 服务器", value = "重连", onClick = reconnect)
+                    FDivider()
+                    FMiniRow(label = "检查配对与密钥", value = "核对", onClick = onOpenPair)
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                ColumnHead("第三方转发")
+                FCard {
+                    FMiniRow(
+                        label = "逐个发送测试消息",
+                        value = if (testing) "测试中" else "$enabledChannels 个",
+                        onClick = { forwardViewModel.testAll() }
+                    )
+                    FDivider()
+                    FMiniRow(
+                        label = "查看发送记录",
+                        value = "${records.size} 条",
+                        onClick = onOpenForward
+                    )
+                }
+            }
+        }
+
+        if (!notificationAccess) {
+            FNotice(
+                title = "通知使用权未授予",
+                text = "请先在上方「通用化设置」里开启通知使用权。",
+                tone = FNoticeTone.ERROR,
+                icon = AppIcons.Warning
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun RouteCard(
+    name: String,
+    kind: String,
+    desc: String,
+    icon: ImageVector,
+    dotColor: Color,
+    statusText: String,
+    statusColor: Color,
+    meta: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FCard(onClick = onClick, modifier = modifier) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .fillMaxWidth()
+                .padding(12.dp)
         ) {
-            // 发现新版本提示（点击前往 Release 页下载）
-            update?.let { info ->
-                Card(
-                    onClick = { updateViewModel.openRelease(context, info.url) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            AppIcons.SystemUpdate,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "发现新版本 ${info.tagName}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                "点击前往下载最新版本",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-            }
-
-            Card(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        "首次使用请点击「设置操作」页根据使用教程进行设置",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    kind,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
-            Spacer(Modifier.height(4.dp))
-
-            StatusItem(
-                icon = if (mqttState == MqttState.CONNECTED) AppIcons.CloudDone else AppIcons.CloudOff,
-                title = "MQTT 连接",
-                status = when (mqttState) {
-                    MqttState.CONNECTED -> "已连接"
-                    MqttState.CONNECTING -> "连接中..."
-                    MqttState.RECONNECTING -> "重连中..."
-                    MqttState.DISCONNECTED -> "未连接"
-                    MqttState.ERROR -> "错误"
-                },
-                isOk = mqttState == MqttState.CONNECTED,
-                onClick = onOpenMqtt
-            )
-            StatusItem(
-                icon = if (notificationAccess) Icons.Default.Notifications else AppIcons.NotificationsOff,
-                title = "通知使用权",
-                status = if (notificationAccess) "已开启" else "未开启",
-                isOk = notificationAccess,
-                onClick = { NotificationAccess.openSettings(context) }
-            )
-            StatusItem(
-                icon = AppIcons.DevicesOther,
-                title = "配对设备",
-                status = "$pairedDevices 台设备",
-                isOk = pairedDevices > 0,
-                onClick = onOpenPair
-            )
-            StatusItem(
-                icon = AppIcons.Router,
-                title = "MQTT 服务器",
-                status = savedBroker ?: "未配置",
-                isOk = !savedBroker.isNullOrBlank(),
-                onClick = onOpenMqtt
-            )
-
             Spacer(Modifier.height(8.dp))
-
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("快速测试", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                val broker = app.mqttConfigStore.savedBrokerUrl()
-                                val clientId = app.mqttConfigStore.savedClientId()
-                                val username = app.mqttConfigStore.savedUsername()
-                                val password = app.mqttConfigStore.savedPassword()
-                                // 先校验再断开，避免拒绝后把用户留在离线状态
-                                if (broker != null && MqttAutoConnect.credentialsExposed(broker, username, password)) {
-                                    android.widget.Toast.makeText(
-                                        context, "明文连接会泄露账号密码，请改用 ssl:// 地址",
-                                        android.widget.Toast.LENGTH_LONG
-                                    ).show()
-                                    return@launch
-                                }
-                                MqttConnection.manager.disconnect()
-                                delay(500)
-                                val caCertPem = app.mqttConfigStore.savedCaCertPem()
-                                val keepAlive = app.mqttConfigStore.savedKeepAlive()
-                                if (!broker.isNullOrBlank() && !clientId.isNullOrBlank()) {
-                                    MqttConnection.manager.connect(
-                                        MqttConfig(
-                                            brokerUrl = broker,
-                                            clientId = clientId,
-                                            username = username,
-                                            password = password,
-                                            keepAliveSeconds = keepAlive,
-                                            caCertPem = caCertPem
-                                        )
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("  重连MQTT服务器")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            val intent = android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                            android.widget.Toast.makeText(
-                                context,
-                                "请在通知使用权设置中：先关闭 MyMesag，等待 3 秒，再重新开启",
-                                android.widget.Toast.LENGTH_LONG
-                            ).show()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("重新绑定通知监听器") }
-                }
+            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FStatusDot(color = dotColor)
+                Spacer(Modifier.width(6.dp))
+                Text(statusText, style = MaterialTheme.typography.labelSmall, color = statusColor)
             }
-
-            // 外观主题
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "外观主题",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "切换浅色 / 深色，或跟随系统自动切换",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = themeMode == ThemeMode.SYSTEM,
-                            onClick = { ThemeManager.setThemeMode(ThemeMode.SYSTEM) },
-                            label = { Text("跟随系统") }
-                        )
-                        FilterChip(
-                            selected = themeMode == ThemeMode.LIGHT,
-                            onClick = { ThemeManager.setThemeMode(ThemeMode.LIGHT) },
-                            label = { Text("浅色") }
-                        )
-                        FilterChip(
-                            selected = themeMode == ThemeMode.DARK,
-                            onClick = { ThemeManager.setThemeMode(ThemeMode.DARK) },
-                            label = { Text("深色") }
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(8.dp))
+            FDivider()
+            Spacer(Modifier.height(6.dp))
+            Text(
+                meta,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StatusItem(
-    icon: ImageVector,
-    title: String,
-    status: String,
-    isOk: Boolean,
-    onClick: () -> Unit
-) {
-    val statusColor = if (isOk) Color(0xFF2E7D32) else Color(0xFFC62828)
-    val statusIcon = if (isOk) Icons.Default.CheckCircle else AppIcons.Error
-    ElevatedCard(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth()
+private fun ColumnHead(text: String, dotColor: Color? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 2.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp)
-            ) {
-                Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(status, style = MaterialTheme.typography.bodyLarge)
-            }
-            Icon(statusIcon, contentDescription = null, tint = statusColor, modifier = Modifier.size(22.dp))
+        if (dotColor != null) {
+            FStatusDot(color = dotColor)
+            Spacer(Modifier.width(6.dp))
         }
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
+}
+
+private fun startOfToday(): Long {
+    val c = Calendar.getInstance()
+    c.set(Calendar.HOUR_OF_DAY, 0)
+    c.set(Calendar.MINUTE, 0)
+    c.set(Calendar.SECOND, 0)
+    c.set(Calendar.MILLISECOND, 0)
+    return c.timeInMillis
+}
+
+/** 分栏宽度有限，长域名折成「前4…后4:端口」，完整地址在连接参数页。 */
+private fun shortBroker(url: String?): String {
+    if (url.isNullOrBlank()) return "未配置"
+    val rest = url.substringAfter("://", url)
+    val host = rest.substringBefore(':').substringBefore('/')
+    val port = rest.substringAfterLast(':', "")
+    val short = if (host.length > 8) host.take(4) + "…" + host.takeLast(4) else host
+    return if (port.isNotEmpty() && port.all { it.isDigit() }) "$short:$port" else short
 }

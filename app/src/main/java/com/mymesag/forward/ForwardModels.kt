@@ -1,0 +1,111 @@
+package com.mymesag.forward
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 转发旁路的数据模型。
+ *
+ * 只携带投递所需的最小字段：不含设备 ID、groupToken、序号、会话密钥等任何同步协议内部字段，
+ * 这些没有理由出境到第三方服务器。
+ */
+data class ForwardPayload(
+    val stableKey: String,
+    val pkg: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val contact: String,
+    val ts: Long,
+    val isVerification: Boolean
+) {
+    fun line(): String {
+        val t = title.ifBlank { contact }
+        return if (t.isBlank()) text else "$t\n$text"
+    }
+}
+
+/** 合并窗口内同应用的多条通知拼成一条投递。 */
+fun mergePayloads(list: List<ForwardPayload>): ForwardPayload {
+    val last = list.last()
+    if (list.size == 1) return last
+    return last.copy(
+        title = "${list.size}条新通知",
+        text = list.joinToString("\n\n") { it.line() },
+        contact = "",
+        isVerification = list.any { it.isVerification }
+    )
+}
+
+@Serializable
+data class ForwardChannelConfig(
+    val id: String,
+    val enabled: Boolean = false,
+    /** 空集 = 全部（能到达旁路的通知都已通过应用选择页白名单）。 */
+    val apps: Set<String> = emptySet(),
+    val options: Map<String, String> = emptyMap(),
+    val mergeSeconds: Int = 10,
+    /** 0 = 不限。 */
+    val dailyLimit: Int = 0,
+    val includeVerification: Boolean = false
+)
+
+@Serializable
+data class ForwardRecord(
+    val ts: Long,
+    val channelId: String,
+    val title: String,
+    val ok: Boolean,
+    val detail: String,
+    val attempts: Int
+)
+
+data class WebhookRequest(
+    val url: String,
+    val method: String = "POST",
+    val body: String? = null,
+    val contentType: String = "application/json; charset=utf-8"
+)
+
+data class RawResponse(
+    val httpCode: Int,
+    val body: String,
+    val error: String?,
+    val retryable: Boolean,
+    val protocol: String = "HTTP"
+)
+
+data class SecretField(
+    val key: String,
+    val label: String,
+    val hint: String = "",
+    val required: Boolean = true,
+    /** 邮箱地址这类非机密字段不遮罩，否则用户无法核对自己填了什么。 */
+    val masked: Boolean = true
+)
+
+data class OptionField(
+    val key: String,
+    val label: String,
+    val default: String,
+    val hint: String = "",
+    val choices: List<String> = emptyList()
+)
+
+/**
+ * 声明式渠道预设：多数目标本质都是「带 token 的一次 HTTPS POST」，
+ * 因此只实现一个通用引擎 + 若干预设，而不是逐个集成。
+ * 邮箱走 SMTP 而非 HTTP，用 [sendDirect] 自带投递实现，与 [build] 二选一。
+ */
+data class ForwardPreset(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val secrets: List<SecretField>,
+    val options: List<OptionField>,
+    /** 令牌桶：每分钟最多投递几条。 */
+    val perMinute: Int,
+    /** 业务码校验：pushplus/wxpusher/钉钉/企业微信都在 HTTP 200 里返回业务错误，200 不等于成功。 */
+    val ok: (Int, String) -> Boolean,
+    val build: ((ForwardPayload, Map<String, String>, Map<String, String>) -> WebhookRequest)? = null,
+    val sendDirect: ((ForwardPayload, Map<String, String>, Map<String, String>) -> RawResponse)? = null
+)

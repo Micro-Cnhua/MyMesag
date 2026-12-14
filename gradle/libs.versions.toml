@@ -14,6 +14,7 @@ ksp = "2.0.21-1.0.28"
 kotlinxSerialization = "1.7.3"
 zxingCore = "3.5.3"
 zxingEmbedded = "4.3.0"
+androidMail = "1.6.7"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -38,6 +39,7 @@ paho-mqttv3 = { group = "org.eclipse.paho", name = "org.eclipse.paho.client.mqtt
 tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
 zxing-android-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxingEmbedded" }
+android-mail = { group = "com.sun.mail", name = "android-mail", version.ref = "androidMail" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

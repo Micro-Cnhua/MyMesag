@@ -10,6 +10,8 @@ import com.mymesag.BuildConfig
 import com.mymesag.MyMesagApp
 import com.mymesag.data.CryptoManager
 import com.mymesag.data.MqttConnection
+import com.mymesag.data.SensitiveRules
+import com.mymesag.forward.ForwardPayload
 import com.mymesag.model.EncryptedEnvelope
 import com.mymesag.model.NotificationEvent
 import com.mymesag.network.MqttState
@@ -158,6 +160,23 @@ class NotifyListenerService : NotificationListenerService() {
                     capturedTitle.put(stableKey, title)
                     capturedText.put(stableKey, text)
                     capturedContact.put(stableKey, contact)
+                }
+
+                // 转发旁路：刻意挂在 MQTT 在线判定之前，断网时也能投递。
+                // 独立合并/限流/重试，任何失败都不影响下面的同步发布。
+                if (app.forwardDispatcher.hasActiveChannels()) {
+                    app.forwardDispatcher.submit(
+                        ForwardPayload(
+                            stableKey = stableKey,
+                            pkg = pkg,
+                            appName = appLabel(pkg),
+                            title = title,
+                            text = text,
+                            contact = contact,
+                            ts = System.currentTimeMillis(),
+                            isVerification = SensitiveRules.hasVerificationKeyword(title, text)
+                        )
+                    )
                 }
 
                 if (!MqttConnection.manager.isConnected) {

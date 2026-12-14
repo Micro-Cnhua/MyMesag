@@ -18,6 +18,11 @@ object SensitiveRules {
         val pkgLower = pkg.lowercase()
         if (bankPkgKeywords.any { pkgLower.contains(it) }) return true
         if (allowVerification) return false
+        return hasVerificationKeyword(title, text)
+    }
+
+    /** 转发旁路的每渠道验证码开关复用同一份关键词，避免两处判定漂移。 */
+    fun hasVerificationKeyword(title: String?, text: String?): Boolean {
         val content = "${title ?: ""} ${text ?: ""}"
         return verificationKeywords.any { content.contains(it) }
     }

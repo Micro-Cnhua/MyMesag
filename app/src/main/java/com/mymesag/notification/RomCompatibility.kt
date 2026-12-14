@@ -129,12 +129,12 @@ object RomCompatibility {
         return when (detectRomType()) {
             RomType.HUAWEI_HARMONY -> {
                 val version = getHarmonyVersion()
-                if (version >= "4.0") {
+                if (version < "5.0") {
                     "⚠️ 鸿蒙 $version 对通知监听器有额外限制，如遇问题请重新绑定通知使用权"
                 } else null
             }
             RomType.XIAOMI_MIUI -> {
-                "⚠️ MIUI 可能会在后台杀死应用，建议锁定任务（最近任务界面下拉应用）"
+                "⚠️ MIUI 可能会在后台杀死应用，建议开启自启动和后台运行"
             }
             RomType.OPPO_COLOROS -> {
                 "⚠️ ColorOS 的后台管理较严格，建议将应用添加到自启动白名单"

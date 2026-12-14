@@ -4,30 +4,17 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,7 +31,6 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.mymesag.data.MqttConnection
 import com.mymesag.network.MqttState
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PairScreen(onBack: () -> Unit, viewModel: PairingViewModel = viewModel()) {
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -62,69 +47,28 @@ fun PairScreen(onBack: () -> Unit, viewModel: PairingViewModel = viewModel()) {
     val mqttState by MqttConnection.manager.state.collectAsState()
     val mqttConnected = mqttState == MqttState.CONNECTED
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("设备配对") },
-                navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-        ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        FDetailHeader("设备配对", onBack)
+
+        FPage(modifier = Modifier.weight(1f)) {
             if (!mqttConnected) {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            AppIcons.CloudOff,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            "请先连接 MQTT 服务器后再进行设备配对",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(start = 12.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+                FNotice(
+                    text = "请先连接 MQTT 服务器后再进行设备配对",
+                    tone = FNoticeTone.ERROR,
+                    icon = AppIcons.CloudOff
+                )
             }
 
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            FSection("我的指纹")
+
+            FCard {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            AppIcons.VerifiedUser,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text("  我的指纹", style = MaterialTheme.typography.titleMedium)
-                    }
-                    Spacer(Modifier.height(8.dp))
                     Text(
                         viewModel.myFingerprint,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -137,85 +81,61 @@ fun PairScreen(onBack: () -> Unit, viewModel: PairingViewModel = viewModel()) {
                             contentDescription = "配对二维码",
                             modifier = Modifier.size(220.dp)
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             "让对方扫描此二维码",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "请勿轻易泄露配对二维码，二维码包含重要配对信息！",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            FNotice(
+                text = "请勿轻易泄露配对二维码，二维码包含重要配对信息！",
+                tone = FNoticeTone.ERROR,
+                icon = AppIcons.Warning
+            )
 
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            AppIcons.QrCodeScanner,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text("  扫描配对", style = MaterialTheme.typography.titleMedium)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Button(
+            FSection("扫描配对")
+
+            FCard {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    FButton(
+                        text = "扫描对方二维码",
                         onClick = {
                             scanLauncher.launch(ScanOptions().apply {
                                 setPrompt("扫描对方二维码")
                             })
                         },
+                        filled = true,
                         enabled = mqttConnected,
+                        icon = AppIcons.QrCodeScanner,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(AppIcons.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("  扫描对方二维码")
-                    }
+                    )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
+                    FButton(
+                        text = "从相册选择二维码图片",
                         onClick = { imageLauncher.launch("image/*") },
                         enabled = mqttConnected,
+                        icon = AppIcons.QrCode,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(AppIcons.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("  从相册选择二维码图片")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "如使用图片扫码配对，请在配对成功后将带有配对二维码的截图完全删除，以防止信息泄露！",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
 
+            FNotice(
+                text = "如使用图片扫码配对，请在配对成功后将带有配对二维码的截图完全删除，以防止信息泄露！",
+                tone = FNoticeTone.WARN
+            )
+
             if (viewModel.peerFingerprint.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                AppIcons.VerifiedUser,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text("  对方指纹", style = MaterialTheme.typography.titleMedium)
-                        }
-                        Spacer(Modifier.height(8.dp))
+                FSection("对方指纹")
+                FCard {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         Text(
                             viewModel.peerFingerprint,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(8.dp))
@@ -225,66 +145,51 @@ fun PairScreen(onBack: () -> Unit, viewModel: PairingViewModel = viewModel()) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(12.dp))
-                        Button(
+                        FButton(
+                            text = if (viewModel.paired) "已配对" else "确认配对",
                             onClick = { viewModel.confirmPairing() },
+                            filled = true,
                             enabled = mqttConnected && !viewModel.paired,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (viewModel.paired) "已配对" else "确认配对") }
+                        )
                     }
                 }
             }
 
             if (viewModel.pairedDevices.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            "已配对设备（${viewModel.pairedDevices.size}）",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        viewModel.pairedDevices.forEach { info ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(info.deviceName, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        info.deviceId,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                TextButton(onClick = { viewModel.removeDevice(info.deviceId) }) {
+                FSection("已配对设备 (${viewModel.pairedDevices.size})")
+                FCard {
+                    viewModel.pairedDevices.forEachIndexed { index, info ->
+                        if (index > 0) FDivider()
+                        FRow(
+                            title = info.deviceName,
+                            desc = info.deviceId,
+                            icon = AppIcons.DevicesOther,
+                            trailing = {
+                                IconButton(onClick = { viewModel.removeDevice(info.deviceId) }) {
                                     Icon(
-                                        Icons.Default.Delete,
+                                        AppIcons.Delete,
                                         contentDescription = "移除",
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
+                        )
+                    }
+                    FDivider()
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        FButton(
+                            text = "全量重置",
                             onClick = { viewModel.resetAll() },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("全量重置") }
+                        )
                     }
                 }
             }
 
             if (viewModel.status.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    viewModel.status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                FMeta(viewModel.status)
             }
 
             Spacer(Modifier.height(16.dp))
