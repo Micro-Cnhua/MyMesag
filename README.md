@@ -30,31 +30,26 @@
 
 ## 界面预览
 
-> 📷 **待补截图**：把图片放进 `docs/images/` 后，取消下方对应注释即可。命名请保持一致的小写短横线。
-
 | 位置 | 建议截取的界面 | 文件名 |
 | --- | --- | --- |
 | 1 | 首页：两条路径卡片 + 运行状态 + 排查问题 | `home.png` |
 | 2 | 自服务同步：连接参数、已配对设备、本机角色 | `sync.png` |
 | 3 | 扫码配对新设备：二维码与扫码框 | `pairing.png` |
 | 4 | 第三方转发：平台列表与开关 | `forward-channels.png` |
-| 5 | 渠道详情：填写密钥 / 可选设置 / 投递控制 / 发送记录 | `forward-channel.png` |
-| 6 | 设置：同步范围、权限、后台运行 | `settings.png` |
-| 7 | 使用教程面板展开后的效果 | `tutorial.png` |
+| 5 | 设置：同步范围、权限、后台运行 | `settings.png` |
+| 6 | 使用教程面板展开后的效果 | `tutorial.png` |
 
-<!-- ![首页](docs/images/home.png) -->
+![首页](docs/images/home.png)
 
-<!-- ![自服务同步](docs/images/sync.png) -->
+![自服务同步](docs/images/sync.png)
 
-<!-- ![扫码配对](docs/images/pairing.png) -->
+![扫码配对](docs/images/pairing.png)
 
-<!-- ![第三方转发](docs/images/forward-channels.png) -->
+![第三方转发](docs/images/forward-channels.png)
 
-<!-- ![渠道详情](docs/images/forward-channel.png) -->
+![设置](docs/images/settings.png)
 
-<!-- ![设置](docs/images/settings.png) -->
-
-<!-- ![使用教程](docs/images/tutorial.png) -->
+![使用教程](docs/images/tutorial.png)
 
 
 ## 技术栈
