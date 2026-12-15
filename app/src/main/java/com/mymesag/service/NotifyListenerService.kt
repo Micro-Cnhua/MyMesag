@@ -162,6 +162,8 @@ class NotifyListenerService : NotificationListenerService() {
                     capturedContact.put(stableKey, contact)
                 }
 
+                val deviceTag = app.mqttConfigStore.savedDeviceTag() ?: ""
+
                 // 转发旁路：刻意挂在 MQTT 在线判定之前，断网时也能投递。
                 // 独立合并/限流/重试，任何失败都不影响下面的同步发布。
                 if (app.forwardDispatcher.hasActiveChannels()) {
@@ -174,7 +176,8 @@ class NotifyListenerService : NotificationListenerService() {
                             text = text,
                             contact = contact,
                             ts = System.currentTimeMillis(),
-                            isVerification = SensitiveRules.hasVerificationKeyword(title, text)
+                            isVerification = SensitiveRules.hasVerificationKeyword(title, text),
+                            deviceTag = deviceTag
                         )
                     )
                 }
@@ -186,7 +189,6 @@ class NotifyListenerService : NotificationListenerService() {
 
                 val groupToken = app.deviceIdentity.groupToken() ?: return@launch
                 val deviceId = app.deviceIdentity.deviceId()
-                val deviceTag = app.mqttConfigStore.savedDeviceTag() ?: ""
 
                 // Direct Reply 能力判断（项目书 9.1）：仅支持矩阵中的应用 + 存在 RemoteInput 才记录
                 val replyAction = sbn.notification.actions

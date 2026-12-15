@@ -1,7 +1,9 @@
 package com.mymesag.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,7 +67,25 @@ fun AppSelectScreen(
                 leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FButton(
+                    text = "全选",
+                    onClick = { viewModel.selectAll() },
+                    modifier = Modifier.weight(1f)
+                )
+                FButton(
+                    text = "反选",
+                    onClick = { viewModel.invertSelection() },
+                    modifier = Modifier.weight(1f)
+                )
+                FButton(
+                    text = "清空",
+                    onClick = { viewModel.clearAll() },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
                 "自服务同步和第三方转发共用该名单，名单外的应用均不进行转发。",
                 style = MaterialTheme.typography.bodySmall,

@@ -29,8 +29,11 @@ object ForwardPresets {
         json.parseToJsonElement(body).jsonObject[name]?.jsonPrimitive?.booleanOrNull
     }.getOrNull()
 
-    private fun title(p: ForwardPayload): String =
-        if (p.title.isBlank()) p.appName else "${p.appName} · ${p.title}"
+    /** 所有渠道预设的标题都从这里出，时间头与设备标签只在这一处拼。 */
+    private fun title(p: ForwardPayload): String {
+        val base = if (p.title.isBlank()) p.appName else "${p.appName} · ${p.title}"
+        return p.head() + base
+    }
 
     private fun body(p: ForwardPayload): String = p.text.ifBlank { p.title }
 
@@ -46,6 +49,9 @@ object ForwardPresets {
         .replace("{app}", esc(p.appName))
         .replace("{pkg}", esc(p.pkg))
         .replace("{contact}", esc(p.contact))
+        .replace("{device}", esc(p.deviceTag))
+        .replace("{timeText}", esc(timeHead(p.ts)))
+        // {time} 保持 epoch 毫秒原值，改了会破坏用户已经写好的模板
         .replace("{time}", p.ts.toString())
 
     private fun dingTalkUrl(token: String, secret: String): String {
@@ -194,6 +200,52 @@ object ForwardPresets {
         ok = { code, b -> code == 200 && intField(b, "errcode") == 0 }
     )
 
+    /** 飞书加签：把「timestamp\n密钥」当 HMAC 的 key、对空串签名再 Base64，与钉钉的用法不同。 */
+    private fun feishuSign(timestamp: String, secret: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec("$timestamp\n$secret".toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return Base64.encodeToString(mac.doFinal(ByteArray(0)), Base64.NO_WRAP)
+    }
+
+    val feishu = ForwardPreset(
+        id = "feishu",
+        title = "飞书机器人",
+        subtitle = "群机器人 webhook，支持加签与关键词",
+        secrets = listOf(
+            SecretField("url", "Webhook 地址", "飞书群机器人设置里复制的完整地址，必须 https"),
+            SecretField(
+                "secret", "加签密钥",
+                "安全设置选「签名校验」时填；留空则不带 timestamp/sign",
+                required = false
+            )
+        ),
+        options = listOf(
+            OptionField("keyword", "自定义关键词", "", "安全设置选「自定义关键词」时必填，会拼在消息开头")
+        ),
+        perMinute = 20,
+        build = { p, s, o ->
+            val keyword = o["keyword"].orEmpty()
+            val text = if (keyword.isBlank()) "${title(p)}\n${body(p)}"
+            else "$keyword\n${title(p)}\n${body(p)}"
+            val secret = s["secret"].orEmpty()
+            WebhookRequest(
+                url = s["url"].orEmpty(),
+                body = buildJsonObject {
+                    put("msg_type", "text")
+                    // 飞书单条文本上限约 20KB，合并后的长通知按字节截断
+                    put("content", buildJsonObject { put("text", utf8Take(text, 20000)) })
+                    if (secret.isNotBlank()) {
+                        val ts = (System.currentTimeMillis() / 1000).toString()
+                        put("timestamp", ts)
+                        put("sign", feishuSign(ts, secret))
+                    }
+                }.toString()
+            )
+        },
+        // 新版返回 code:0，旧版 StatusCode:0；两者都缺就判失败，不做「200 即成功」的假阳性
+        ok = { code, b -> code == 200 && (intField(b, "code") ?: intField(b, "StatusCode")) == 0 }
+    )
+
     val email = ForwardPreset(
         id = "email",
         title = "邮箱",
@@ -243,7 +295,8 @@ object ForwardPresets {
                 "body",
                 "请求体模板",
                 "{\"title\":\"{title}\",\"content\":\"{body}\"}",
-                "占位符 {title} {body} {app} {pkg} {contact} {time}，已自动 JSON 转义；GET 时忽略"
+                "占位符 {title} {body} {app} {pkg} {contact} {device} {timeText} {time}，已自动 JSON 转义；GET 时忽略。" +
+                    "{title} 自带时间头与设备标签，{timeText} 是月-日 时:分，{time} 为毫秒原值"
             ),
             OptionField("contentType", "Content-Type", "application/json; charset=utf-8")
         ),
@@ -254,11 +307,16 @@ object ForwardPresets {
             if (method == "GET") {
                 WebhookRequest(url = fill(rawUrl, p), method = "GET")
             } else {
+                // 清空输入框存的是空串而非 null，?: 兜不住，会发出 0 字节的 JSON 请求
+                val template = o["body"]?.takeIf { it.isNotBlank() }
+                    ?: "{\"title\":\"{title}\",\"content\":\"{body}\"}"
+                val type = o["contentType"]?.takeIf { it.isNotBlank() }
+                    ?: "application/json; charset=utf-8"
                 WebhookRequest(
                     url = rawUrl,
                     method = method,
-                    body = fill(o["body"] ?: "{\"title\":\"{title}\",\"content\":\"{body}\"}", p),
-                    contentType = o["contentType"] ?: "application/json; charset=utf-8"
+                    body = fill(template, p),
+                    contentType = type
                 )
             }
         },
@@ -266,7 +324,7 @@ object ForwardPresets {
         ok = { code, _ -> code in 200..299 }
     )
 
-    val all: List<ForwardPreset> = listOf(bark, pushplus, wxpusher, dingtalk, wecom, email, custom)
+    val all: List<ForwardPreset> = listOf(bark, pushplus, wxpusher, dingtalk, wecom, feishu, email, custom)
 
     fun byId(id: String): ForwardPreset? = all.firstOrNull { it.id == id }
 

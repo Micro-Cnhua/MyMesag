@@ -1,9 +1,13 @@
 package com.mymesag.ui
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mymesag.MyMesagApp
+import com.mymesag.data.MqttConfigStore
 import com.mymesag.forward.ForwardChannelConfig
 import com.mymesag.forward.ForwardPresets
 import com.mymesag.forward.ForwardRecord
@@ -26,6 +30,21 @@ class ForwardChannelsViewModel(application: Application) : AndroidViewModel(appl
     val dropped: StateFlow<Int> = app.forwardDispatcher.dropped
 
     val presets = ForwardPresets.all
+
+    var deviceTag by mutableStateOf("")
+
+    /**
+     * 进入页面时读一次，不持续 collect：DataStore 的回流会把用户正在输入的值打回去。
+     * 与自服务同步共用 mqtt_device_tag 这一个键，两处改的是同一个值。
+     */
+    fun loadDeviceTag() {
+        viewModelScope.launch { deviceTag = app.mqttConfigStore.savedDeviceTag().orEmpty() }
+    }
+
+    fun updateDeviceTag(text: String) {
+        deviceTag = MqttConfigStore.sanitizeDeviceTag(text)
+        viewModelScope.launch { app.mqttConfigStore.saveDeviceTag(deviceTag) }
+    }
 
     private val _testing = MutableStateFlow(false)
     val testing: StateFlow<Boolean> = _testing

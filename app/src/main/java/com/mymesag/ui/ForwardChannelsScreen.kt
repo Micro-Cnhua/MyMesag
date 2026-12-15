@@ -11,15 +11,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mymesag.data.MqttConfigStore
 import com.mymesag.forward.ForwardPreset
 import com.mymesag.forward.ForwardRecord
 import java.text.SimpleDateFormat
@@ -35,6 +39,8 @@ fun ForwardChannelsScreen(
     val channels by viewModel.channels.collectAsState()
     val records by viewModel.records.collectAsState()
     val dropped by viewModel.dropped.collectAsState()
+
+    LaunchedEffect(Unit) { viewModel.loadDeviceTag() }
 
     FPage {
         FPageHeader(
@@ -56,6 +62,23 @@ fun ForwardChannelsScreen(
             text = "这是一条区分于自服务同步的转发渠道，两者之间独立" +
                 "只转发本机采集的通知，其他设备接收同步信息需要打开对应第三方平台查看。",
             icon = AppIcons.CloudQueue
+        )
+
+        FSection("消息头")
+
+        OutlinedTextField(
+            value = viewModel.deviceTag,
+            onValueChange = { viewModel.updateDeviceTag(it) },
+            label = { Text("设备标签（不超过${MqttConfigStore.DEVICE_TAG_MAX}位英文/数字）") },
+            supportingText = {
+                Text(
+                    "转发标题形如「12-14 20:31 · [Phone001] 微信 · 张三」，时间取通知到达本机的时刻。" +
+                        "多台设备都开转发时靠标签区分来源；与自服务同步共用同一个标签，留空则只显示时间。"
+                )
+            },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
         )
 
         FSection("接收平台")
@@ -139,6 +162,9 @@ private fun ChannelCard(
                             else -> "${formatTime(last.ts)} · ${if (last.ok) "成功" else "失败"} · ${last.detail}"
                         },
                         style = MaterialTheme.typography.labelSmall,
+                        // 成功详情现在带响应体，可能很长；完整内容在下方「发送记录」里看
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         color = if (last != null && !last.ok) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -189,6 +215,7 @@ private fun presetIcon(id: String): ImageVector = when (id) {
     "wxpusher" -> AppIcons.Notifications
     "dingtalk" -> AppIcons.Subscriptions
     "wecom" -> AppIcons.Groups
+    "feishu" -> AppIcons.Send
     "email" -> AppIcons.Email
     else -> AppIcons.CloudUpload
 }

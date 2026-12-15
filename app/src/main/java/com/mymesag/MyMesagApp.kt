@@ -70,7 +70,9 @@ class MyMesagApp : Application() {
 
     val forwardConfigStore: ForwardConfigStore by lazy { ForwardConfigStore(dataStore, secureStorage) }
 
-    val forwardDispatcher: ForwardDispatcher by lazy { ForwardDispatcher(forwardConfigStore) }
+    val forwardDispatcher: ForwardDispatcher by lazy {
+        ForwardDispatcher(forwardConfigStore, mqttConfigStore.deviceTag)
+    }
 
     val pairingManager: PairingManager by lazy { PairingManager(this, deviceIdentity, dataStore, secureStorage) }
 

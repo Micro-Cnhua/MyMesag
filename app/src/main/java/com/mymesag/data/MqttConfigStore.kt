@@ -23,6 +23,11 @@ class MqttConfigStore(private val dataStore: DataStore<Preferences>, private val
 
     suspend fun savedDeviceTag(): String? = dataStore.data.first()[KEY_DEVICE_TAG]
 
+    /** 只改标签：save() 会连带重写 broker 与密码，转发页不能走那条路。 */
+    suspend fun saveDeviceTag(tag: String) {
+        dataStore.edit { if (tag.isBlank()) it.remove(KEY_DEVICE_TAG) else it[KEY_DEVICE_TAG] = tag }
+    }
+
     suspend fun savedKeepAlive(): Int = dataStore.data.first()[KEY_KEEPALIVE] ?: DEFAULT_KEEPALIVE
 
     suspend fun saveKeepAlive(seconds: Int) {
@@ -72,5 +77,13 @@ class MqttConfigStore(private val dataStore: DataStore<Preferences>, private val
         private val KEY_KEEPALIVE = intPreferencesKey("mqtt_keepalive")
 
         const val DEFAULT_KEEPALIVE = 60
+
+        /** 设备标签的唯一判据：同步页与转发页共用，避免两处规则漂移。 */
+        const val DEVICE_TAG_MAX = 16
+        val DEVICE_TAG_REGEX = Regex("^[A-Za-z0-9]{1,$DEVICE_TAG_MAX}$")
+
+        /** 输入过滤与上面的正则同一套字符规则，过滤后必然通过校验（中文、空格、连字符都挡掉）。 */
+        fun sanitizeDeviceTag(text: String): String =
+            text.filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }.take(DEVICE_TAG_MAX)
     }
 }

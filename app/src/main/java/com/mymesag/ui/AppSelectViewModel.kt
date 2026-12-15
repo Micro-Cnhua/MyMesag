@@ -70,6 +70,21 @@ class AppSelectViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { repo.setAppEnabled(pkg, appName, enabled) }
     }
 
+    /** 三个快捷操作都只作用于当前列表，搜索时即搜索结果。 */
+    fun selectAll() = applyToAll(true)
+
+    fun clearAll() = applyToAll(false)
+
+    fun invertSelection() {
+        val list = appList.value
+        viewModelScope.launch { repo.setAppsEnabled(list.map { it.copy(enabled = !it.enabled) }) }
+    }
+
+    private fun applyToAll(enabled: Boolean) {
+        val list = appList.value
+        viewModelScope.launch { repo.setAppsEnabled(list.map { it.copy(enabled = enabled) }) }
+    }
+
     /** 启用所有短信应用（适配各厂商 ROM：.mms / .messaging / .conversations）。 */
     fun enableSmsApps() {
         viewModelScope.launch {

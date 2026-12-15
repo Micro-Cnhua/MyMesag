@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -24,7 +25,9 @@ import java.util.concurrent.ConcurrentHashMap
  * 只处理本机采集的通知；对端重建的通知在采集入口就被防回环标记挡掉，不会到这里。
  */
 class ForwardDispatcher(
-    private val store: ForwardConfigStore
+    private val store: ForwardConfigStore,
+    /** 只取用户自填的设备标签这一个配置值，不读连接状态。 */
+    private val deviceTagFlow: Flow<String?>
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -38,12 +41,18 @@ class ForwardDispatcher(
     @Volatile
     private var configs: List<ForwardChannelConfig> = emptyList()
 
+    @Volatile
+    private var deviceTag: String = ""
+
     private val _dropped = MutableStateFlow(0)
     val dropped: StateFlow<Int> = _dropped
 
     fun start() {
         scope.launch {
             store.channels.collect { configs = it }
+        }
+        scope.launch {
+            deviceTagFlow.collect { deviceTag = it.orEmpty() }
         }
     }
 
@@ -57,7 +66,7 @@ class ForwardDispatcher(
             if (snapshot.isEmpty()) return
             for (cfg in snapshot) {
                 if (!cfg.enabled) continue
-                if (cfg.apps.isNotEmpty() && p.pkg !in cfg.apps) continue
+                if (!cfg.useGlobalApps && p.pkg !in cfg.apps) continue
                 if (p.isVerification && !cfg.includeVerification) continue
                 if (ForwardPresets.byId(cfg.id) == null) continue
                 enqueue(cfg.id, cfg.mergeSeconds, p)
@@ -112,7 +121,7 @@ class ForwardDispatcher(
         val cfg = configs.firstOrNull { it.id == channelId } ?: return
         if (!cfg.enabled) return
         val payload = mergePayloads(list)
-        if (cfg.apps.isNotEmpty() && payload.pkg !in cfg.apps) return
+        if (!cfg.useGlobalApps && payload.pkg !in cfg.apps) return
         if (payload.isVerification && !cfg.includeVerification) return
         val record = deliver(cfg, payload, MAX_ATTEMPTS)
         store.addRecord(record)
@@ -131,7 +140,8 @@ class ForwardDispatcher(
             text = "这是一条测试消息，收到即表示「${preset?.title ?: channelId}」配置可用。",
             contact = "",
             ts = System.currentTimeMillis(),
-            isVerification = false
+            isVerification = false,
+            deviceTag = deviceTag
         )
         val record = deliver(cfg, payload, 1)
         store.addRecord(record)
@@ -202,9 +212,11 @@ class ForwardDispatcher(
                     )
                     if (ok) {
                         store.bumpToday(channelId)
+                        // 成功也要留响应体：自定义渠道只按 HTTP 状态判定，200 里可能藏着业务错误
+                        val suffix = if (raw.body.isBlank()) "" else " · $detail"
                         return@withPermit ForwardRecord(
                             System.currentTimeMillis(), channelId, payload.title, true,
-                            "${raw.protocol} ${raw.httpCode}", attempt
+                            "${raw.protocol} ${raw.httpCode}$suffix", attempt
                         )
                     }
                     // 业务码错误（token 失效等）是永久性的，重试只会白耗额度

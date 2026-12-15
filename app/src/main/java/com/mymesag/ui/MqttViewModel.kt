@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mymesag.MyMesagApp
 import com.mymesag.data.MqttAutoConnect
+import com.mymesag.data.MqttConfigStore
 import com.mymesag.data.MqttConnection
 import com.mymesag.network.MqttConfig
 import kotlinx.coroutines.launch
@@ -57,8 +58,8 @@ class MqttViewModel(application: Application) : AndroidViewModel(application) {
         }
         val cid = clientId.trim().ifBlank { newClientId() }
         val tag = deviceTag.trim()
-        if (tag.isNotEmpty() && !DEVICE_TAG_REGEX.matches(tag)) {
-            deviceTagError = "设备标签须为不超过 8 位英文或数字"
+        if (tag.isNotEmpty() && !MqttConfigStore.DEVICE_TAG_REGEX.matches(tag)) {
+            deviceTagError = "设备标签须为不超过 ${MqttConfigStore.DEVICE_TAG_MAX} 位英文或数字"
             return
         }
         deviceTagError = null
@@ -113,7 +114,6 @@ class MqttViewModel(application: Application) : AndroidViewModel(application) {
     private fun newClientId() = MqttAutoConnect.newClientId()
 
     companion object {
-        private val DEVICE_TAG_REGEX = Regex("^[A-Za-z0-9]{1,8}$")
         private val BROKER_REGEX = Regex("^(tcp|ssl|ws|wss)://[^\\s/:]+(:\\d{1,5})?$")
     }
 }

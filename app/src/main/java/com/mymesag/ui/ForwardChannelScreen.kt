@@ -67,7 +67,7 @@ fun ForwardChannelScreen(
         }
 
         val cfg = e.config
-        val allApps = cfg.apps.isEmpty()
+        val followGlobal = cfg.useGlobalApps
 
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -195,15 +195,51 @@ fun ForwardChannelScreen(
 
             item {
                 FCard {
-                    FRow(
-                        title = "全部已开启同步的应用",
-                        desc = "关闭后可单独挑选要转发的应用",
-                        trailing = { FSwitch(allApps) { viewModel.setAllApps(it) } }
-                    )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("选择方式", style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            if (followGlobal) "跟随「应用选择」页的名单，全局开启的应用都会转发"
+                            else "只转发下面勾选的应用；全不选则一条都不发",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FChip(selected = followGlobal, label = "跟随全局应用选择") {
+                                viewModel.setFollowGlobal(true)
+                            }
+                            FChip(selected = !followGlobal, label = "单独选择") {
+                                viewModel.setFollowGlobal(false)
+                            }
+                        }
+                    }
                 }
             }
 
-            if (!allApps) {
+            if (!followGlobal) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FButton(
+                            text = "全选",
+                            onClick = { viewModel.selectAllApps() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FButton(
+                            text = "反选",
+                            onClick = { viewModel.invertApps() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FButton(
+                            text = "清空",
+                            onClick = { viewModel.clearApps() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                item {
+                    FMeta("已选 ${cfg.apps.size} 个应用 · 全局未开启的应用即使勾选也不会转发")
+                }
                 item {
                     OutlinedTextField(
                         value = query,

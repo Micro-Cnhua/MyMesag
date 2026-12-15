@@ -1,6 +1,9 @@
 package com.mymesag.forward
 
 import kotlinx.serialization.Serializable
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 转发旁路的数据模型。
@@ -15,16 +18,33 @@ data class ForwardPayload(
     val title: String,
     val text: String,
     val contact: String,
+    /** 通知到达本机的时刻，不是投递时刻：合并窗口与重试退避不该污染消息时间。 */
     val ts: Long,
-    val isVerification: Boolean
+    val isVerification: Boolean,
+    /** 用户自填的设备标签，与自服务同步共用一个值；不是 deviceId，不涉及配对。 */
+    val deviceTag: String = ""
 ) {
+    /** 标题前缀。转发与配对无关，标签非空就显示，不套用同步端的配对台数判据。 */
+    fun head(): String {
+        val tag = if (deviceTag.isBlank()) "" else "[$deviceTag] "
+        return "${timeHead(ts)} · $tag"
+    }
+
     fun line(): String {
         val t = title.ifBlank { contact }
-        return if (t.isBlank()) text else "$t\n$text"
+        val head = timeHead(ts)
+        return if (t.isBlank()) "$head $text" else "$head $t\n$text"
     }
 }
 
-/** 合并窗口内同应用的多条通知拼成一条投递。 */
+/** 带月日：邮件可能几小时后才读，合并的多条也可能跨天。 */
+fun timeHead(ts: Long): String =
+    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(ts))
+
+/**
+ * 合并窗口内同应用的多条通知拼成一条投递。
+ * 标题取最新一条的时刻，正文里每条各自带自己的时间，先后顺序不会丢。
+ */
 fun mergePayloads(list: List<ForwardPayload>): ForwardPayload {
     val last = list.last()
     if (list.size == 1) return last
@@ -40,14 +60,18 @@ fun mergePayloads(list: List<ForwardPayload>): ForwardPayload {
 data class ForwardChannelConfig(
     val id: String,
     val enabled: Boolean = false,
-    /** 空集 = 全部（能到达旁路的通知都已通过应用选择页白名单）。 */
+    /** 单独选择时勾选的应用；空集 = 全不选，一条都不转发。跟随全局时忽略此集合。 */
     val apps: Set<String> = emptySet(),
     val options: Map<String, String> = emptyMap(),
     val mergeSeconds: Int = 10,
     /** 0 = 不限。 */
     val dailyLimit: Int = 0,
-    val includeVerification: Boolean = false
-)
+    val includeVerification: Boolean = false,
+    /** null 只出现在旧配置里：旧语义是「apps 为空即跟随全局」，据此推断，不动用户已存的选择。 */
+    val followGlobalApps: Boolean? = null
+) {
+    val useGlobalApps: Boolean get() = followGlobalApps ?: apps.isEmpty()
+}
 
 @Serializable
 data class ForwardRecord(

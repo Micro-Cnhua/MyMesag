@@ -94,10 +94,22 @@ class ForwardChannelViewModel(application: Application) : AndroidViewModel(appli
         it.copy(config = it.config.copy(includeVerification = enabled))
     }
 
-    /** 空集代表「全部已开启同步的应用」。 */
-    fun setAllApps(all: Boolean) = update {
-        it.copy(config = it.config.copy(apps = if (all) emptySet() else installed.map { a -> a.pkg }.toSet()))
+    /** 跟随全局 = 不再按渠道过滤（全局应用选择已挡过一道）；单独选择 = 只发勾选的应用。 */
+    fun setFollowGlobal(follow: Boolean) = update {
+        it.copy(config = it.config.copy(followGlobalApps = follow))
     }
+
+    /** 三个快捷操作都只作用于当前列表，搜索时即搜索结果。 */
+    fun selectAllApps() = update {
+        it.copy(config = it.config.copy(apps = appList.value.map { a -> a.pkg }.toSet()))
+    }
+
+    fun invertApps() = update {
+        val all = appList.value.map { a -> a.pkg }.toSet()
+        it.copy(config = it.config.copy(apps = all - it.config.apps))
+    }
+
+    fun clearApps() = update { it.copy(config = it.config.copy(apps = emptySet())) }
 
     fun toggleApp(pkg: String, checked: Boolean) = update {
         val cur = it.config.apps

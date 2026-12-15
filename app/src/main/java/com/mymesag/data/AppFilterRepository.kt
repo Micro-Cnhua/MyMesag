@@ -78,6 +78,11 @@ class AppFilterRepository(
         dao.upsert(AppFilterEntity(pkg, appName, enabled))
     }
 
+    /** 批量写入：全选/反选/清空一次完成，逐条 upsert 会让列表回流上百次。 */
+    suspend fun setAppsEnabled(apps: List<AppFilterConfig>) {
+        dao.upsertAll(apps.map { AppFilterEntity(it.pkg, it.appName, it.enabled) })
+    }
+
     /** 已安装应用列表（图标/名称/包名，用于应用选择 UI）。 */
     fun installedApps(): List<AppFilterConfig> {
         val pm = context.packageManager

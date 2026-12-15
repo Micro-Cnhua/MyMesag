@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mymesag.data.MqttConfigStore
 import com.mymesag.network.MqttState
 
 @Composable
@@ -59,10 +60,10 @@ fun MqttTestScreen(onBack: () -> Unit, viewModel: MqttViewModel = viewModel()) {
                     OutlinedTextField(
                         value = viewModel.deviceTag,
                         onValueChange = {
-                            viewModel.deviceTag = it.filter(Char::isLetterOrDigit).take(8)
+                            viewModel.deviceTag = MqttConfigStore.sanitizeDeviceTag(it)
                             viewModel.deviceTagError = null
                         },
-                        label = { Text("设备标签（不超过8位英文/数字）") },
+                        label = { Text("设备标签（不超过${MqttConfigStore.DEVICE_TAG_MAX}位英文/数字）") },
                         placeholder = { Text("用于多机时区分来源，如 Phone001") },
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
