@@ -199,8 +199,8 @@ fun ForwardChannelScreen(
                         Text("选择方式", style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            if (followGlobal) "跟随「应用选择」页的名单，全局开启的应用都会转发"
-                            else "只转发下面勾选的应用；全不选则一条都不发",
+                            if (followGlobal) "跟随「应用选择」页名单，全局开启的应用均转发"
+                            else "单独转发下面勾选的应用；清空则静默",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
