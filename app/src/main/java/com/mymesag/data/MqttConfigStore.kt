@@ -15,6 +15,7 @@ class MqttConfigStore(private val dataStore: DataStore<Preferences>, private val
     val brokerUrl: Flow<String?> = dataStore.data.map { it[KEY_BROKER] }
     val clientId: Flow<String?> = dataStore.data.map { it[KEY_CLIENT] }
     val deviceTag: Flow<String?> = dataStore.data.map { it[KEY_DEVICE_TAG] }
+    val forwardDeviceTag: Flow<String?> = dataStore.data.map { it[KEY_FORWARD_TAG] }
     val keepAliveSeconds: Flow<Int> = dataStore.data.map { it[KEY_KEEPALIVE] ?: DEFAULT_KEEPALIVE }
 
     suspend fun savedBrokerUrl(): String? = dataStore.data.first()[KEY_BROKER]
@@ -23,9 +24,16 @@ class MqttConfigStore(private val dataStore: DataStore<Preferences>, private val
 
     suspend fun savedDeviceTag(): String? = dataStore.data.first()[KEY_DEVICE_TAG]
 
-    /** 只改标签：save() 会连带重写 broker 与密码，转发页不能走那条路。 */
+    /** 只改同步标签：save() 会连带重写 broker 与密码，输入框逐字落盘不能走那条路。 */
     suspend fun saveDeviceTag(tag: String) {
         dataStore.edit { if (tag.isBlank()) it.remove(KEY_DEVICE_TAG) else it[KEY_DEVICE_TAG] = tag }
+    }
+
+    suspend fun savedForwardDeviceTag(): String? = dataStore.data.first()[KEY_FORWARD_TAG]
+
+    /** 转发标签与同步标签各存一个键，互不影响；新键不从旧值迁移，升级后为空。 */
+    suspend fun saveForwardDeviceTag(tag: String) {
+        dataStore.edit { if (tag.isBlank()) it.remove(KEY_FORWARD_TAG) else it[KEY_FORWARD_TAG] = tag }
     }
 
     suspend fun savedKeepAlive(): Int = dataStore.data.first()[KEY_KEEPALIVE] ?: DEFAULT_KEEPALIVE
@@ -74,11 +82,12 @@ class MqttConfigStore(private val dataStore: DataStore<Preferences>, private val
         private val KEY_PASSWORD = stringPreferencesKey("mqtt_password")
         private val KEY_CA_CERT = stringPreferencesKey("mqtt_ca_cert")
         private val KEY_DEVICE_TAG = stringPreferencesKey("mqtt_device_tag")
+        private val KEY_FORWARD_TAG = stringPreferencesKey("forward_device_tag")
         private val KEY_KEEPALIVE = intPreferencesKey("mqtt_keepalive")
 
         const val DEFAULT_KEEPALIVE = 60
 
-        /** 设备标签的唯一判据：同步页与转发页共用，避免两处规则漂移。 */
+        /** 两个标签各自独立存值，但字符规则只有这一套，避免两处判据漂移。 */
         const val DEVICE_TAG_MAX = 16
         val DEVICE_TAG_REGEX = Regex("^[A-Za-z0-9]{1,$DEVICE_TAG_MAX}$")
 

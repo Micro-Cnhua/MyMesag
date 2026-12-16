@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.text.format.DateFormat
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
@@ -29,6 +28,7 @@ import com.mymesag.network.MqttManager
 import com.mymesag.network.MqttState
 import com.mymesag.network.MqttTopics
 import com.mymesag.reply.ReplyConstants
+import com.mymesag.util.timeHead
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,7 +39,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
-import java.util.Date
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -180,16 +179,18 @@ class NotificationReceiver(
         val message = parsed.message
         val key = groupKey(event, parsed)
         val line = message.ifBlank { event.text }
+        // 群聊发言人从标题移到正文行首，多条折叠时也能分清是谁说的
+        val displayLine = if (parsed.isGroup && contact.isNotBlank()) "$contact: $line" else line
 
         // 按「应用+联系人」归类累积消息（同类折叠成一条，展开看多条）
         val group = groups.getOrPut(key) { mutableListOf() }
-        group.add(line)
+        group.add(displayLine)
         while (group.size > MAX_LINES) group.removeAt(0)
         val lines = group.toList()
 
-        // 构建标题：群聊显示 "群名 · 发言人"，私聊显示 "应用名 · 联系人"
+        // 构建标题：群聊只到群名（发言人在正文行首），私聊显示 "应用名 · 联系人"
         val baseTitle = if (parsed.isGroup && parsed.groupName != null) {
-            "${parsed.groupName} · $contact"
+            parsed.groupName
         } else if (contact.isNotBlank()) {
             "${event.appName} · $contact"
         } else {
@@ -307,11 +308,10 @@ class NotificationReceiver(
         return "${event.pkg}|$conversation"
     }
 
-    /** 多机配对时，用发送端设备标签作前缀区分来源；单机或无标签则返回空串。 */
-    /** 标题前置远端实际收到消息的时间：用发送端 ts，按本机时区与系统 12/24 小时制显示。 */
-    private fun timePrefix(event: NotificationEvent): String =
-        DateFormat.getTimeFormat(context).format(Date(event.ts)) + " · "
+    /** 标题前置远端实际收到消息的时间：用发送端 ts，与第三方转发共用同一个 MM-dd HH:mm 格式。 */
+    private fun timePrefix(event: NotificationEvent): String = timeHead(event.ts) + " · "
 
+    /** 多机配对时，用发送端设备标签作前缀区分来源；单机或无标签则返回空串。 */
     private suspend fun deviceTagPrefix(event: NotificationEvent): String {
         if (event.deviceTag.isBlank()) return ""
         val app = context.applicationContext as MyMesagApp
@@ -474,7 +474,7 @@ class NotificationReceiver(
         val parsed = NotificationParser.parse(event)
         val contact = parsed.contact
         val baseTitle = if (parsed.isGroup && parsed.groupName != null) {
-            "${parsed.groupName} · $contact"
+            parsed.groupName
         } else if (contact.isNotBlank()) {
             "${event.appName} · $contact"
         } else {

@@ -59,10 +59,7 @@ fun MqttTestScreen(onBack: () -> Unit, viewModel: MqttViewModel = viewModel()) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = viewModel.deviceTag,
-                        onValueChange = {
-                            viewModel.deviceTag = MqttConfigStore.sanitizeDeviceTag(it)
-                            viewModel.deviceTagError = null
-                        },
+                        onValueChange = { viewModel.updateDeviceTag(it) },
                         label = { Text("设备标签（不超过${MqttConfigStore.DEVICE_TAG_MAX}位英文/数字）") },
                         placeholder = { Text("用于多机时区分来源，如 Phone001") },
                         singleLine = true,

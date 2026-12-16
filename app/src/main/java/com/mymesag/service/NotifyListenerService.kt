@@ -177,7 +177,7 @@ class NotifyListenerService : NotificationListenerService() {
                             contact = contact,
                             ts = System.currentTimeMillis(),
                             isVerification = SensitiveRules.hasVerificationKeyword(title, text),
-                            deviceTag = deviceTag
+                            deviceTag = app.mqttConfigStore.savedForwardDeviceTag() ?: ""
                         )
                     )
                 }

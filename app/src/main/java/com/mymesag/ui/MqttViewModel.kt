@@ -46,6 +46,13 @@ class MqttViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 输入即落盘：标签不必等点[连接]才保存，connect() 里的 save() 仍会带上同一个值。 */
+    fun updateDeviceTag(text: String) {
+        deviceTag = MqttConfigStore.sanitizeDeviceTag(text)
+        deviceTagError = null
+        viewModelScope.launch { app.mqttConfigStore.saveDeviceTag(deviceTag) }
+    }
+
     fun connect() {
         val broker = brokerUrl.trim()
         if (broker.isBlank()) {

@@ -35,15 +35,15 @@ class ForwardChannelsViewModel(application: Application) : AndroidViewModel(appl
 
     /**
      * 进入页面时读一次，不持续 collect：DataStore 的回流会把用户正在输入的值打回去。
-     * 与自服务同步共用 mqtt_device_tag 这一个键，两处改的是同一个值。
+     * 转发标签独立存 forward_device_tag，与自服务同步的标签互不影响。
      */
     fun loadDeviceTag() {
-        viewModelScope.launch { deviceTag = app.mqttConfigStore.savedDeviceTag().orEmpty() }
+        viewModelScope.launch { deviceTag = app.mqttConfigStore.savedForwardDeviceTag().orEmpty() }
     }
 
     fun updateDeviceTag(text: String) {
         deviceTag = MqttConfigStore.sanitizeDeviceTag(text)
-        viewModelScope.launch { app.mqttConfigStore.saveDeviceTag(deviceTag) }
+        viewModelScope.launch { app.mqttConfigStore.saveForwardDeviceTag(deviceTag) }
     }
 
     private val _testing = MutableStateFlow(false)

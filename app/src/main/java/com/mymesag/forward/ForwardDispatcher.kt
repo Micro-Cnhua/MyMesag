@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class ForwardDispatcher(
     private val store: ForwardConfigStore,
-    /** 只取用户自填的设备标签这一个配置值，不读连接状态。 */
+    /** 只取用户自填的转发标签这一个配置值，不读连接状态，也不读同步标签。 */
     private val deviceTagFlow: Flow<String?>
 ) {
 

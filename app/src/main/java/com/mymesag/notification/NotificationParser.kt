@@ -10,6 +10,9 @@ import com.mymesag.model.NotificationEvent
 object NotificationParser {
     
     private const val TAG = "NotificationParser"
+
+    /** 微信/QQ 等把未读计数挂在正文前（如「[2条]测试员2: 你好」），它不是消息内容，解析前先剥掉。 */
+    private val unreadCountPrefix = Regex("^\\[\\d+条]\\s*")
     
     data class ParsedNotification(
         val contact: String,
@@ -22,18 +25,19 @@ object NotificationParser {
      * 解析通知，根据应用类型使用不同的解析策略
      */
     fun parse(event: NotificationEvent): ParsedNotification {
-        return when (event.pkg) {
-            "com.tencent.mm" -> parseWeChat(event)
-            "com.tencent.mobileqq" -> parseQQ(event)
-            "com.tencent.tim" -> parseTIM(event)
-            "com.google.android.apps.messaging" -> parseGoogleMessages(event)
-            "com.whatsapp" -> parseWhatsApp(event)
-            "org.telegram.messenger" -> parseTelegram(event)
+        val clean = event.copy(text = unreadCountPrefix.replace(event.text, ""))
+        return when (clean.pkg) {
+            "com.tencent.mm" -> parseWeChat(clean)
+            "com.tencent.mobileqq" -> parseQQ(clean)
+            "com.tencent.tim" -> parseTIM(clean)
+            "com.google.android.apps.messaging" -> parseGoogleMessages(clean)
+            "com.whatsapp" -> parseWhatsApp(clean)
+            "org.telegram.messenger" -> parseTelegram(clean)
             else -> {
-                val isSms = event.pkg.endsWith(".mms")
-                    || event.pkg.endsWith(".messaging")
-                    || event.pkg.endsWith(".conversations")
-                if (isSms) parseSMS(event) else parseGeneric(event)
+                val isSms = clean.pkg.endsWith(".mms")
+                    || clean.pkg.endsWith(".messaging")
+                    || clean.pkg.endsWith(".conversations")
+                if (isSms) parseSMS(clean) else parseGeneric(clean)
             }
         }
     }

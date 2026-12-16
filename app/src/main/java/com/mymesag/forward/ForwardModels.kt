@@ -1,9 +1,7 @@
 package com.mymesag.forward
 
+import com.mymesag.util.timeHead
 import kotlinx.serialization.Serializable
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * 转发旁路的数据模型。
@@ -21,7 +19,7 @@ data class ForwardPayload(
     /** 通知到达本机的时刻，不是投递时刻：合并窗口与重试退避不该污染消息时间。 */
     val ts: Long,
     val isVerification: Boolean,
-    /** 用户自填的设备标签，与自服务同步共用一个值；不是 deviceId，不涉及配对。 */
+    /** 用户自填的转发标签，独立于自服务同步的标签；不是 deviceId，不涉及配对。 */
     val deviceTag: String = ""
 ) {
     /** 标题前缀。转发与配对无关，标签非空就显示，不套用同步端的配对台数判据。 */
@@ -36,10 +34,6 @@ data class ForwardPayload(
         return if (t.isBlank()) "$head $text" else "$head $t\n$text"
     }
 }
-
-/** 带月日：邮件可能几小时后才读，合并的多条也可能跨天。 */
-fun timeHead(ts: Long): String =
-    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(ts))
 
 /**
  * 合并窗口内同应用的多条通知拼成一条投递。
