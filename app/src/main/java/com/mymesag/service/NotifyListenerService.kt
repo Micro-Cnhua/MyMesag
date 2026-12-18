@@ -167,17 +167,22 @@ class NotifyListenerService : NotificationListenerService() {
                 // 转发旁路：刻意挂在 MQTT 在线判定之前，断网时也能投递。
                 // 独立合并/限流/重试，任何失败都不影响下面的同步发布。
                 if (app.forwardDispatcher.hasActiveChannels()) {
+                    val appName = appLabel(pkg)
+                    // 与自服务同步共用同一个解析器：剥掉未读计数、群名做标题、发言人放正文行首
+                    val parsed = NotificationParser.parse(pkg, appName, title, text)
+                    val message = parsed.message.ifBlank { text }
                     app.forwardDispatcher.submit(
                         ForwardPayload(
                             stableKey = stableKey,
                             pkg = pkg,
-                            appName = appLabel(pkg),
-                            title = title,
-                            text = text,
-                            contact = contact,
+                            appName = appName,
+                            title = if (parsed.isGroup) parsed.groupName.orEmpty() else title,
+                            text = if (parsed.isGroup && parsed.contact.isNotBlank()) "${parsed.contact}: $message" else message,
+                            contact = parsed.contact,
                             ts = System.currentTimeMillis(),
                             isVerification = SensitiveRules.hasVerificationKeyword(title, text),
-                            deviceTag = app.mqttConfigStore.savedForwardDeviceTag() ?: ""
+                            deviceTag = app.mqttConfigStore.savedForwardDeviceTag() ?: "",
+                            isGroup = parsed.isGroup
                         )
                     )
                 }

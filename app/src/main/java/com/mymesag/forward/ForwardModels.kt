@@ -13,14 +13,18 @@ data class ForwardPayload(
     val stableKey: String,
     val pkg: String,
     val appName: String,
+    /** 采集点已解析：群聊存群名，私聊存原通知标题。 */
     val title: String,
+    /** 采集点已解析：剥掉未读计数前缀，群聊再冠上「发言人: 」。 */
     val text: String,
     val contact: String,
     /** 通知到达本机的时刻，不是投递时刻：合并窗口与重试退避不该污染消息时间。 */
     val ts: Long,
     val isVerification: Boolean,
     /** 用户自填的转发标签，独立于自服务同步的标签；不是 deviceId，不涉及配对。 */
-    val deviceTag: String = ""
+    val deviceTag: String = "",
+    /** 群聊标题只到群名、不拼应用名，与自服务同步同一套排布。 */
+    val isGroup: Boolean = false
 ) {
     /** 标题前缀。转发与配对无关，标签非空就显示，不套用同步端的配对台数判据。 */
     fun head(): String {
@@ -38,6 +42,7 @@ data class ForwardPayload(
 /**
  * 合并窗口内同应用的多条通知拼成一条投递。
  * 标题取最新一条的时刻，正文里每条各自带自己的时间，先后顺序不会丢。
+ * 合并键是「渠道|应用」，聚合的是多个会话，所以不按群聊排布。
  */
 fun mergePayloads(list: List<ForwardPayload>): ForwardPayload {
     val last = list.last()
@@ -46,7 +51,8 @@ fun mergePayloads(list: List<ForwardPayload>): ForwardPayload {
         title = "${list.size}条新通知",
         text = list.joinToString("\n\n") { it.line() },
         contact = "",
-        isVerification = list.any { it.isVerification }
+        isVerification = list.any { it.isVerification },
+        isGroup = false
     )
 }
 

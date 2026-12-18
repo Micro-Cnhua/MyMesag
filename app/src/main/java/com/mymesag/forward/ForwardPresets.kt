@@ -30,9 +30,13 @@ object ForwardPresets {
         json.parseToJsonElement(body).jsonObject[name]?.jsonPrimitive?.booleanOrNull
     }.getOrNull()
 
-    /** 所有渠道预设的标题都从这里出，时间头与设备标签只在这一处拼。 */
+    /** 所有渠道预设的标题都从这里出，时间头与设备标签只在这一处拼。群聊只到群名，与自服务同步一致。 */
     private fun title(p: ForwardPayload): String {
-        val base = if (p.title.isBlank()) p.appName else "${p.appName} · ${p.title}"
+        val base = when {
+            p.isGroup && p.title.isNotBlank() -> p.title
+            p.title.isBlank() -> p.appName
+            else -> "${p.appName} · ${p.title}"
+        }
         return p.head() + base
     }
 

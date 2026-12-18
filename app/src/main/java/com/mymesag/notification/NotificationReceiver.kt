@@ -3,9 +3,12 @@ package com.mymesag.notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -65,7 +68,11 @@ class NotificationReceiver(
     private val pendingRecovery = ConcurrentHashMap<String, Boolean>()
     private var retryJob: Job? = null
 
+    // 划掉通知的回调接收器：动态注册，进程存活期间有效（groups 本来就是内存态，进程死了也无需清理）
+    private var dismissReceiver: BroadcastReceiver? = null
+
     fun start() {
+        registerDismissReceiver()
         scope.followGroupTopicSubscription(deviceIdentity, manager, { MqttTopics.notify(it) }, TAG)
         scope.launch {
             // 等待会话密钥加载完成再处理消息
@@ -148,7 +155,7 @@ class NotificationReceiver(
             nm.cancel(SYNCED_TAG, key.hashCode())
 
             // 更新分组摘要
-            updateGroupSummary(nm, event, parsed)
+            updateGroupSummary(nm, event.pkg, event.appName)
 
             // 更新应用角标
             val totalNotifications = groups.values.sumOf { it.size }
@@ -210,6 +217,7 @@ class NotificationReceiver(
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setAutoCancel(true)
             .setContentIntent(buildContentIntent(event))
+            .setDeleteIntent(buildDismissIntent(event.pkg, event.appName, key, key.hashCode()))
             .setGroup("mymesag_${event.pkg}") // 原生分组
             .setGroupSummary(false)
         largeIcon?.let { builder.setLargeIcon(it) }
@@ -237,7 +245,7 @@ class NotificationReceiver(
             nm.notify(SYNCED_TAG, notifId, notification)
 
             // 创建或更新分组摘要通知
-            updateGroupSummary(nm, event, parsed)
+            updateGroupSummary(nm, event.pkg, event.appName)
 
             // 更新应用角标
             val totalNotifications = groups.values.sumOf { it.size }
@@ -252,14 +260,14 @@ class NotificationReceiver(
 
     private fun updateGroupSummary(
         nm: android.app.NotificationManager,
-        event: NotificationEvent,
-        parsed: NotificationParser.ParsedNotification
+        pkg: String,
+        appName: String
     ) {
-        val groupKey = "mymesag_${event.pkg}"
+        val groupKey = "mymesag_$pkg"
 
         // 统计该分组下的通知数量
         val groupNotificationCount = groups.entries
-            .count { it.key.startsWith("${event.pkg}|") }
+            .count { it.key.startsWith("$pkg|") }
 
         if (groupNotificationCount <= 1) {
             // 只有一个通知，不需要摘要
@@ -269,12 +277,12 @@ class NotificationReceiver(
 
         // 创建摘要通知
         val inboxStyle = NotificationCompat.InboxStyle()
-            .setBigContentTitle("${event.appName} · ${groupNotificationCount}个对话")
+            .setBigContentTitle("$appName · ${groupNotificationCount}个对话")
             .setSummaryText("共${groups.values.sumOf { it.size }}条新消息")
 
         // 显示每个联系人的最新消息
         groups.entries
-            .filter { it.key.startsWith("${event.pkg}|") }
+            .filter { it.key.startsWith("$pkg|") }
             .take(5)
             .forEach { (key, messages) ->
                 val contactName = key.substringAfter("|").take(20)
@@ -285,12 +293,13 @@ class NotificationReceiver(
 
         val summaryBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
-            .setContentTitle(event.appName)
+            .setContentTitle(appName)
             .setContentText("${groupNotificationCount}个对话的新消息")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setGroup(groupKey)
             .setGroupSummary(true)
             .setAutoCancel(true)
+            .setDeleteIntent(buildDismissIntent(pkg, appName, null, groupKey.hashCode()))
             .setStyle(inboxStyle)
 
         try {
@@ -492,6 +501,7 @@ class NotificationReceiver(
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setAutoCancel(true)
             .setContentIntent(buildContentIntent(event))
+            .setDeleteIntent(buildDismissIntent(event.pkg, event.appName, groupKey(event, parsed), notifId))
             .setGroup("mymesag_${event.pkg}")
             .setGroupSummary(false)
         largeIcon?.let { builder.setLargeIcon(it) }
@@ -513,8 +523,64 @@ class NotificationReceiver(
         nm.cancel(SYNCED_TAG, notifId)
         val parsed = NotificationParser.parse(event)
         groups.remove(groupKey(event, parsed))
-        updateGroupSummary(nm, event, parsed)
+        updateGroupSummary(nm, event.pkg, event.appName)
         NotificationBadgeHelper.setBadge(context, groups.values.sumOf { it.size })
+    }
+
+    /**
+     * 划掉通知时系统不会通知我们，内存里的会话历史留着就会在下一条消息里把旧行重新拼回来。
+     * 用 action + setPackage 的隐式广播投递给动态注册的接收器，因此不必改 manifest。
+     */
+    private fun registerDismissReceiver() {
+        if (dismissReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val pkg = intent.getStringExtra(EXTRA_PKG) ?: return
+                val appName = intent.getStringExtra(EXTRA_APP_NAME).orEmpty()
+                val conversationKey = intent.getStringExtra(EXTRA_GROUP_KEY)
+                scope.launch { clearDismissed(pkg, appName, conversationKey) }
+            }
+        }
+        val filter = IntentFilter(ACTION_DISMISS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+        dismissReceiver = receiver
+    }
+
+    /** conversationKey 为 null 表示应用摘要；requestCode 与回复/标记已读的 *31、*31+1 错开。 */
+    private fun buildDismissIntent(
+        pkg: String, appName: String, conversationKey: String?, notifId: Int
+    ): PendingIntent {
+        val intent = Intent(ACTION_DISMISS).setPackage(context.packageName).apply {
+            putExtra(EXTRA_PKG, pkg)
+            putExtra(EXTRA_APP_NAME, appName)
+            if (conversationKey != null) putExtra(EXTRA_GROUP_KEY, conversationKey)
+        }
+        return PendingIntent.getBroadcast(
+            context, notifId * 31 + if (conversationKey == null) 3 else 2, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun clearDismissed(pkg: String, appName: String, conversationKey: String?) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (conversationKey != null) {
+            groups.remove(conversationKey)
+            nm.cancel(SYNCED_TAG, conversationKey.hashCode())
+        } else {
+            // 划掉应用摘要视为清掉该应用的全部会话，与「整组划掉」的直觉一致
+            groups.keys.filter { it.startsWith("$pkg|") }.forEach {
+                groups.remove(it)
+                nm.cancel(SYNCED_TAG, it.hashCode())
+            }
+            nm.cancel(SYNCED_TAG, "mymesag_$pkg".hashCode())
+        }
+        updateGroupSummary(nm, pkg, appName)
+        NotificationBadgeHelper.setBadge(context, groups.values.sumOf { it.size })
+        Log.d(TAG, "dismissed pkg=$pkg conversation=${conversationKey != null} badge=${groups.values.sumOf { it.size }}")
     }
 
     private fun takePending(ack: AckEvent): PendingReply? {
@@ -629,5 +695,10 @@ class NotificationReceiver(
         private const val EXTRA_EVENT = "extra_event"
         private const val EXTRA_ORIGINAL = "extra_original"
         private const val KEY_REPLY_TEXT = "inline_reply_text"
+
+        // 划掉通知的回调：动态注册，故用自定义 action 而非组件名寻址
+        private const val ACTION_DISMISS = "com.mymesag.action.NOTIFICATION_DISMISSED"
+        private const val EXTRA_APP_NAME = "extra_app_name"
+        private const val EXTRA_GROUP_KEY = "extra_group_key"
     }
 }
